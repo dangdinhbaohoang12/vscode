@@ -48,7 +48,7 @@ on:
       runner:
         description: The runner of the jobs except Electron-Smoke (WSL), which runs on its 1ES pool. The merge queue and the pull requests to release branches pass dedicated runners (see the top of pr.yml)
         type: string
-        default: vscode-large-runners-windows-8-core
+        default: windows-latest
 
 permissions:
   contents: read
@@ -809,10 +809,12 @@ jobs:
   # JobId must be unique per job.
   electron-smoke-wsl:
     name: Electron-Smoke (WSL)
-    # This job does not download workspace images from other workflow runs.
+    # This job does not download workspace images from other workflow runs. It is opt-in because
+    # GitHub-hosted Windows runners can freeze while WSL2 provisions a distribution.
     permissions:
       contents: read
-    if: ${{ inputs.electron_smoke_affected }}
+    if: ${{ inputs.electron_smoke_affected && vars.VSCODE_1ES_RUNNERS_ENABLED == 'true' }}
+    timeout-minutes: 60
     runs-on: [ self-hosted, 1ES.Pool=1es-vscode-oss-windows-2022-x64, "JobId=windows-test-wsl-smoke-${{ github.run_id }}-${{ github.run_number }}-${{ github.run_attempt }}" ]
     env:
       ARTIFACT_NAME: electron-smoke-wsl
