@@ -26156,22 +26156,30 @@ Use the attached image as context.
 				'*** End Patch',
 			].join('\n');
 			for (const chat of [buildDefaultChatUri(sessionUri), buildChatUri(sessionUri, 'peer')]) {
-				for (const agentId of [undefined, 'agent-1']) {
+				for (const { agentId, modelId } of [
+					{ agentId: undefined, modelId: 'gpt-5' },
+					{ agentId: 'agent-1', modelId: 'gpt-5-mini' },
+					{ agentId: 'agent-1', modelId: undefined },
+				]) {
 					const telemetryContext = { copilotSku: 'sku-a', copilotTrackingId: 'account-a' };
 					const { session, mockSession, waitForSignal } = await createAgentSession(disposables, {
 						workingDirectory, sessionUri, chatChannelUri: URI.parse(chat), telemetryContext,
 					});
 					const sessionInternals = session as unknown as ISessionInternalsForTest;
-					const taken: { path: string; chat: string | undefined; isSubagent: boolean; copilotTrackingId: string | undefined }[] = [];
-					sessionInternals._editTracker.takeCompletedEdit = async (_turnId, _toolCallId, path, _toolName, _toolInput, _modelId, isSubagent, _clientContext, chat, _autoTier, _fusionModel, copilotTrackingId) => {
-						taken.push({ path, chat, isSubagent, copilotTrackingId });
+					const taken: { path: string; chat: string | undefined; isSubagent: boolean; modelId: string | undefined; copilotTrackingId: string | undefined }[] = [];
+					sessionInternals._editTracker.takeCompletedEdit = async (_turnId, _toolCallId, path, _toolName, _toolInput, editModelId, isSubagent, _clientContext, chat, _autoTier, _fusionModel, copilotTrackingId) => {
+						taken.push({ path, chat, isSubagent, modelId: editModelId, copilotTrackingId });
 						return undefined;
 					};
 					session.resetTurnState('turn-apply-patch');
+					mockSession.fire('assistant.usage', { inputTokens: 1, outputTokens: 1, model: 'gpt-5' } as SessionEventPayload<'assistant.usage'>['data']);
 					if (agentId) {
 						mockSession.fire('subagent.started', {
 							toolCallId: 'task', agentName: 'explore', agentDisplayName: 'Explore', agentDescription: 'Explore tests',
 						} as SessionEventPayload<'subagent.started'>['data'], { agentId });
+						if (modelId) {
+							mockSession.fire('assistant.usage', { inputTokens: 1, outputTokens: 1, model: modelId } as SessionEventPayload<'assistant.usage'>['data'], { agentId });
+						}
 					}
 					mockSession.fire('tool.execution_start', {
 						toolCallId: 'tc-apply-patch', toolName: 'apply_patch', arguments: patch,
@@ -26187,6 +26195,7 @@ Use the attached image as context.
 						path: join(workingDirectory.fsPath, path),
 						chat: agentId ? buildSubagentChatUri(sessionUri, 'task') : chat,
 						isSubagent: agentId !== undefined,
+						modelId,
 						copilotTrackingId: 'account-a',
 					})));
 				}
