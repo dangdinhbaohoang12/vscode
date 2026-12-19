@@ -13148,7 +13148,9 @@ export class CopilotAgentSession extends Disposable {
 				autoTier: isSubagent
 					? this._committedAutoTierBySubagentToolCallId.get(parentToolCallId)
 					: this._committedAutoTier,
-				subagentModel: isSubagent ? this._lastSubagentUsageByToolCallId.get(parentToolCallId)?.model : undefined,
+				subagentModel: isSubagent
+					? this._lastSubagentUsageByToolCallId.get(parentToolCallId)?.model ?? this._autoModeResolvedByToolCallId.get(parentToolCallId)?.chosenModel
+					: undefined,
 				fusionModel: getHydraFusionModel(e.data.fusion?.syntheticModel ?? (this._fusionPhaseToolCallId(e.agentId, e.data.fusion) !== undefined || (parentToolCallId && this._fusionPhases.has(parentToolCallId)) ? this._fusionProgress.syntheticModel : undefined)),
 				fusionSourceModel: getHydraFusionModel(e.data.fusion?.syntheticModel) ? e.data.fusion?.sourceModel || undefined : undefined,
 				meta: undefined,
@@ -14238,7 +14240,7 @@ export class CopilotAgentSession extends Disposable {
 			if (isUnmappedSubagent) {
 				this._logService.warn(`[Copilot:${sessionId}] Unable to attribute direct assistant.usage for unknown subagent agentId=${e.agentId}; retaining inclusive root usage`);
 			}
-			if (!parentToolCallId && !e.agentId) {
+			if (!parentToolCallId && !isSubagentUsage) {
 				this._promptCacheRefreshGeneration++;
 				if (e.data.model && e.data.cacheExpiresAt) {
 					this._setPromptCacheState({ modelId: e.data.model, cacheExpiresAt: e.data.cacheExpiresAt });
@@ -14304,7 +14306,7 @@ export class CopilotAgentSession extends Disposable {
 			// Compaction is counted from compaction_complete only; assistant.usage can report the same work.
 			if (!isUnmappedSubagent && (!isSubagentUsage || parentToolCallId) && e.data.interactionType !== 'conversation-compaction') {
 				this._observeTokenUsage(parentToolCallId, e.id, eventContext.model, 'direct-model', eventContext, e.data.reasoningEffort, e.data.apiCallId);
-				if (turn && !e.agentId && !parentToolCallId && e.data.apiCallId) {
+				if (turn && !isSubagentUsage && !parentToolCallId && e.data.apiCallId) {
 					this._telemetryReporter.modelCallUsageCounted({ sdkSessionId: wrapper.sessionId, modelCallId: e.data.apiCallId, usageCountedInTurnId: turn.id });
 				}
 			}
