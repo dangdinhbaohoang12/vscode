@@ -29210,10 +29210,10 @@ Use the attached image as context.
 
 			assert.deepStrictEqual({
 				usageActions: getActions(signals.slice(beforeLateUsage)).filter(action => action.type === ActionType.ChatUsage),
-				replacementUsage: session.getTurnTokenUsage('replacement-root'),
+				replacementUsage: session.getTurnTokenUsage('replacement-root')?.summaries ?? [],
 			}, {
 				usageActions: [],
-				replacementUsage: undefined,
+				replacementUsage: [],
 			});
 		});
 	}
