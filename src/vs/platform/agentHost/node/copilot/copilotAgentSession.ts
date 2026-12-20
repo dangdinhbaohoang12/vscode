@@ -14229,7 +14229,7 @@ export class CopilotAgentSession extends Disposable {
 			if (!isSubagentUsage && this._shouldDropLateRootTurnEvent('assistant.usage')) {
 				return;
 			}
-			// Usage events for a subagent's
+			// Usage events for a subagent's model calls carry the subagent's
 			// `agentId`. Every model call — the parent's own and every subagent's —
 			// is folded into the turn's cost below, so such an event additionally
 			// needs only the subagent's own running component total emitted to its
