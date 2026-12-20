@@ -14224,8 +14224,15 @@ export class CopilotAgentSession extends Disposable {
 		}));
 
 		store.add(wrapper.onUsage(e => {
-			this._resumeSubagentForEvent(e);
 			const isSubagentUsage = !!e.agentId || e.data.interactionType === 'conversation-subagent' || e.data.initiator === 'sub-agent';
+			const parentToolCallId = this._parentToolCallIdForSubagentEvent(e);
+			// Child usage without an owner cannot safely be assigned to a replacement turn
+			// while late root events are quarantined after cancellation.
+			if (isSubagentUsage && !parentToolCallId && this._dropLateRootTurnEvents) {
+				this._shouldDropLateRootTurnEvent('assistant.usage', true);
+				return;
+			}
+			this._resumeSubagentForEvent(e);
 			if (!isSubagentUsage && this._shouldDropLateRootTurnEvent('assistant.usage')) {
 				return;
 			}
@@ -14235,7 +14242,6 @@ export class CopilotAgentSession extends Disposable {
 			// needs only the subagent's own running component total emitted to its
 			// child session (via `parentToolCallId`) for the subagent tool to show
 			// its own cost.
-			const parentToolCallId = this._parentToolCallIdForSubagentEvent(e);
 			const isUnmappedSubagent = isSubagentUsage && !parentToolCallId;
 			if (isUnmappedSubagent) {
 				this._logService.warn(`[Copilot:${sessionId}] Unable to attribute direct assistant.usage for unknown subagent agentId=${e.agentId}; retaining inclusive root usage`);
@@ -14376,7 +14382,12 @@ export class CopilotAgentSession extends Disposable {
 			// Parent turn aggregate: a subagent event must not replace the parent
 			// turn's own model/context-token usage, so preserve the parent's context.
 			if (turn) {
-				const parentContext = (parentToolCallId || isUnmappedSubagent) ? (turn.parentContextUsage ?? {}) : eventContext;
+				// Auto Mode can establish the root model before the first root usage event.
+				// Keep that root usage as the fallback when child usage arrives first.
+				const previousParentUsage = lastParentUsageTurnId === turn.id ? lastParentUsage : undefined;
+				const parentContext = (parentToolCallId || isUnmappedSubagent)
+					? (turn.parentContextUsage ?? previousParentUsage ?? {})
+					: eventContext;
 				const parentUsage = buildUsage(parentContext, this._parentCopilotUsageMeta(), true, undefined);
 				lastParentUsage = parentUsage;
 				lastParentUsageTurnId = this._turnId;
@@ -14417,6 +14428,11 @@ export class CopilotAgentSession extends Disposable {
 		// total's freshness; the turn's own cost was already reported synchronously.
 		store.add(wrapper.onUsage(async e => {
 			const isSubagentEvent = !!e.agentId || !!this._parentToolCallIdForSubagentEvent(e) || e.data.interactionType === 'conversation-subagent' || e.data.initiator === 'sub-agent';
+			const parentToolCallId = this._parentToolCallIdForSubagentEvent(e);
+			if (isSubagentEvent && !parentToolCallId && this._dropLateRootTurnEvents) {
+				this._shouldDropLateRootTurnEvent('assistant.usage', true);
+				return;
+			}
 			if (!isSubagentEvent && this._shouldDropLateRootTurnEvent('assistant.usage')) {
 				return;
 			}

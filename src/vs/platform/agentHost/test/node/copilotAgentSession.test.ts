@@ -14905,6 +14905,41 @@ suite('CopilotAgentSession', () => {
 		assert.strictEqual(meta?.directCopilotUsage, undefined);
 	});
 
+
+	test('preserves the root Auto model when child usage arrives before root usage', async () => {
+		const { session, mockSession, signals } = await createAgentSession(disposables);
+		session.resetTurnState('turn-root-auto');
+
+		mockSession.fire('session.auto_mode_resolved', { chosenModel: 'root-auto-model' });
+		mockSession.fire('subagent.started', {
+			toolCallId: 'tc-child-auto',
+			agentName: 'explore',
+			agentDisplayName: 'Explore',
+			agentDescription: 'Usage before root response',
+		}, { agentId: 'child-agent' });
+		mockSession.fire('assistant.usage', {
+			model: 'child-model',
+			inputTokens: 12,
+			outputTokens: 4,
+		} as unknown as SessionEventPayload<'assistant.usage'>['data'], { agentId: 'child-agent' });
+
+		const rootUsage = signals.filter((signal): signal is IAgentActionSignal =>
+			signal.kind === 'action'
+			&& signal.parentToolCallId === undefined
+			&& signal.action.type === ActionType.ChatUsage
+			&& signal.action.turnId === 'turn-root-auto'
+		).at(-1);
+		assert.ok(rootUsage?.action.type === ActionType.ChatUsage);
+		assert.strictEqual(rootUsage.action.usage.model, 'root-auto-model');
+		assert.strictEqual(rootUsage.action.usage.inputTokens, undefined);
+		assert.strictEqual(rootUsage.action.usage.outputTokens, undefined);
+		const meta = rootUsage.action.usage._meta as UsageInfoMeta | undefined;
+		assert.strictEqual(meta?.autoModeResolved?.chosenModel, 'root-auto-model');
+		assert.deepStrictEqual(meta?.turnTokenTotals, [
+			{ model: 'child-model', inputTokens: 12, cachedTokens: 0, outputTokens: 4 },
+		]);
+	});
+
 	test('keeps the parent model and context tokens when unmapped and mapped child usage arrive', async () => {
 		const { session, mockSession, signals } = await createAgentSession(disposables);
 		const rootUsages = () => signals.filter((signal): signal is IAgentActionSignal =>
@@ -29146,7 +29181,44 @@ Use the attached image as context.
 			});
 		});
 
-		test('reports the accounting turn only for joinable direct root model usage', async () => {
+	
+	for (const childMarker of [
+		{ name: 'interactionType', data: { interactionType: 'conversation-subagent' } },
+		{ name: 'initiator', data: { initiator: 'sub-agent' } },
+	] as const) {
+		test('does not charge child usage identified by ' + childMarker.name + ' to a replacement turn after cancellation', async () => {
+			const { session, mockSession, signals } = await createAgentSession(disposables);
+			session.resetTurnState('cancelled-root');
+			mockSession.fire('subagent.started', {
+				toolCallId: 'tc-cancelled-child',
+				agentName: 'explore',
+				agentDisplayName: 'Explore',
+				agentDescription: 'Child that is cancelled',
+			}, { agentId: 'cancelled-agent' });
+			await session.abort();
+
+			// A queued replacement turn can exist before the SDK emits its root turn boundary.
+			session.resetTurnState('replacement-root');
+			const beforeLateUsage = signals.length;
+			mockSession.fire('assistant.usage', {
+				model: 'child-model',
+				inputTokens: 100,
+				outputTokens: 20,
+				copilotUsage: { totalNanoAiu: 500_000_000, tokenDetails: [] },
+				...childMarker.data,
+			} as unknown as SessionEventPayload<'assistant.usage'>['data'], { id: 'late-cancelled-child-usage' });
+
+			assert.deepStrictEqual({
+				usageActions: getActions(signals.slice(beforeLateUsage)).filter(action => action.type === ActionType.ChatUsage),
+				replacementUsage: session.getTurnTokenUsage('replacement-root'),
+			}, {
+				usageActions: [],
+				replacementUsage: undefined,
+			});
+		});
+	}
+
+	test('reports the accounting turn only for joinable direct root model usage', async () => {
 			const telemetryService = new CapturingTelemetryService();
 			const { session, mockSession } = await createAgentSession(disposables, { telemetryService });
 			const usage = { model: 'model-a', inputTokens: 10, outputTokens: 5 };
