@@ -9738,7 +9738,7 @@ suite('CopilotAgentSession', () => {
 		} as SessionEventPayload<'assistant.usage'>['data'], { id: 'compaction-call-usage' });
 		mockSession.fire('session.compaction_complete', {
 			success: true,
-			compactionTokensUsed: { model: 'summarizer', inputTokens: 100 },
+			compactionTokensUsed: { inputTokens: 100 },
 		} as SessionEventPayload<'session.compaction_complete'>['data'], { id: 'compaction-1' });
 		const before = session.getTurnTokenUsage('observed-turn');
 		session.failActiveTurn({ errorType: 'test', message: 'failure' });
@@ -10574,9 +10574,6 @@ suite('CopilotAgentSession', () => {
 			interactionType: 'conversation-compaction',
 			apiCallId: 'compaction-ambiguous-second',
 		} as unknown as SessionEventPayload<'assistant.usage'>['data']);
-		// The completion names no model and restates the shared counters of both
-		// calls. It must be reconciled with one of them rather than appended as a
-		// third call, which would inflate the totals to 120 input / 15 output.
 		mockSession.fire('session.compaction_complete', {
 			success: true,
 			compactionTokensUsed: { inputTokens: 40, outputTokens: 5 },
@@ -10592,6 +10589,11 @@ suite('CopilotAgentSession', () => {
 			turnTokens: [{ model: 'model-a', inputTokens: 40, cachedTokens: 0, outputTokens: 5 }, { model: 'model-b', inputTokens: 40, cachedTokens: 0, outputTokens: 5 }],
 			directTokens: [{ model: 'model-a', inputTokens: 40, cachedTokens: 0, outputTokens: 5 }, { model: 'model-b', inputTokens: 40, cachedTokens: 0, outputTokens: 5 }],
 		});
+		const observed = session.getTurnTokenUsage('turn-compaction-ambiguous-restatement')?.summaries.filter(row => row.usageScope === 'compaction');
+		assert.deepStrictEqual(observed?.map(row => [row.model, row.usageRecordCount, row.knownInputTokens, row.knownOutputTokens]), [
+			['model-a', 1, 40, 5],
+			['model-b', 1, 40, 5],
+		]);
 	});
 
 	test('merges a partial completion into the counter-compatible call instead of overwriting a conflicting one', async () => {
@@ -10611,9 +10613,6 @@ suite('CopilotAgentSession', () => {
 			interactionType: 'conversation-compaction',
 			apiCallId: 'compaction-partial-second',
 		} as unknown as SessionEventPayload<'assistant.usage'>['data']);
-		// The completion only reports output tokens for the second call. The first
-		// call's known output of 2 contradicts it, so the completion must merge into
-		// the second call, leaving the turn at 50 input / 7 output tokens.
 		mockSession.fire('session.compaction_complete', {
 			success: true,
 			compactionTokensUsed: { outputTokens: 5 },

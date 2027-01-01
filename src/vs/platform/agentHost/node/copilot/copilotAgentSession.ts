@@ -14678,6 +14678,7 @@ export class CopilotAgentSession extends Disposable {
 				accountingUsageContexts[0] = { ...accountingUsageContexts[0], model: compactionTokens.model };
 			}
 			let completionUsage: UsageContext | undefined;
+			let observedCompletionModel: string | undefined;
 			if (hasValidTokenCounter(compactionTokens ?? {})) {
 				// Reconcile completion counters with the matching model only. Pending
 				// calls from other models remain separate instead of being relabelled.
@@ -14712,6 +14713,7 @@ export class CopilotAgentSession extends Disposable {
 					matchingIndex = accountingUsageContexts.findIndex(candidate => candidate.model === completionModel && !hasConflictingTokenCounters(candidate, compactionTokens ?? {}));
 				}
 				const previous = matchingIndex >= 0 ? accountingUsageContexts[matchingIndex] : undefined;
+				observedCompletionModel = compactionTokens?.model ?? previous?.model;
 				completionUsage = {
 					model: completionModel ?? previous?.model,
 					inputTokens: preferTokenCounter(compactionTokens?.inputTokens, previous?.inputTokens),
@@ -14739,7 +14741,7 @@ export class CopilotAgentSession extends Disposable {
 						// A display fallback is not evidence of the model that actually
 						// performed a model-less compaction.
 						const observedModel = context === completionUsage
-							? compactionTokens?.model
+							? observedCompletionModel
 							: accountingUsageContexts.length > 0
 								? context.model
 								: compactionTokens?.model ?? (pendingModelUsages.length === 1 ? pendingModelUsages[0].model : undefined);
